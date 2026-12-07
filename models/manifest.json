@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "models": [
+    {
+      "id": "eye_detector",
+      "path": "models/model_mata.pt",
+      "sha256": "bc1034380377584e3bd371fde166d957fcd780bc0e907ad8369f930cdc6f34bc",
+      "role": "eye-region localization",
+      "task": "detect",
+      "labels": {
+        "0": "Eyes"
+      },
+      "inference_confidence": 0.15,
+      "max_detections": 4
+    },
+    {
+      "id": "screening_detector",
+      "path": "models/model_juling.pt",
+      "sha256": "a86def0652931f5306393ed01abbabc69b3152b2d3e435c33f05072d104e74ed",
+      "role": "strabismus screening classification framed as object detection",
+      "task": "detect",
+      "labels": {
+        "0": "Juling",
+        "1": "Normal"
+      },
+      "inference_confidence": 0.10,
+      "max_detections": 10
+    }
+  ]
+}

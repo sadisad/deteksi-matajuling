@@ -1,95 +1,139 @@
-# deteksi-matajuling
+# Strabismus Screening AI
 
-Two-stage eye screening prototype for strabismus (mata juling). Built as a teaching tool for how a screening pipeline should behave when it is not sure, not as a diagnostic device.
+[![CI](https://github.com/sadisad/deteksi-matajuling/actions/workflows/ci.yml/badge.svg)](https://github.com/sadisad/deteksi-matajuling/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/sadisad/deteksi-matajuling/actions/workflows/codeql.yml/badge.svg)](https://github.com/sadisad/deteksi-matajuling/actions/workflows/codeql.yml)
 
-**Educational prototype. Not a medical device, not a diagnosis, and not validated against a clinical dataset.**
+An educational two-stage computer-vision prototype with explicit **inconclusive** outcomes. It connects an eye-region YOLO detector to a second two-label detector, validates image uploads, verifies checkpoint integrity, and exposes the evidence behind each decision.
 
-## What it does
+> **Educational computer-vision prototype; not a medical diagnosis or a clinically validated screening tool. Do not use its results to make health decisions.**
 
-A photo of a face goes through two models in sequence:
+## Why this project
 
-1. **Eye detection** — `model_mata.pt` (YOLO) locates the eye regions in the frame.
-2. **Strabismus classification** — the detected eyes are merged into one horizontal strip, padded by 20 px, and `model_juling.pt` (YOLO) classifies that strip.
+The original prototype treated empty classifier output as **normal with 100% confidence**. This overhaul replaces that unsafe fallback with a testable decision policy: no evidence is inconclusive, weak positive evidence is not silently turned into a negative result, and a normal-label output never claims to rule out a condition.
 
-If stage 1 finds nothing, the pipeline falls back to OpenCV's `haarcascade_eye.xml`, then to the whole frame. If stage 2 finds nothing inside the strip, the result is reported as **inconclusive** — not normal. See [How the decision is made](#how-the-decision-is-made).
+The portfolio value is the engineering around existing models—not an unsupported accuracy claim:
 
-Two front ends share the same weights:
+- Framework-independent decision and inference core with deterministic predictor tests.
+- Bounded JPEG/PNG decoding, EXIF normalization, and correct RGB/BGR conversion.
+- SHA-256 checkpoint verification before trusted model loading; label-contract checks.
+- CPU-only PyTorch dependency sources and a reproducible `uv.lock`.
+- English Streamlit UI, camera/upload input, model-evidence overlay, and decision trace.
+- CLI using the same pipeline, Python 3.11/3.12 CI, static checks, and CodeQL.
+- Model card separating embedded training metadata from independently reproduced results.
 
-- `app.py` — Streamlit app. Offers camera capture with a face-position guide (a yellow ROI box, 20–80% horizontally and 5–90% vertically) and upload. Rejects frames with no face, more than one face, or a face outside the ROI before running inference.
-- `main.py` — Tkinter desktop script. Opens a file picker, runs both stages, and shows the annotated result in an OpenCV window.
+## Run locally
 
-## Run it
-
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-
-streamlit run app.py      # browser UI with camera or upload
-python main.py            # desktop picker + OpenCV window
-```
-
-CPU only (`device='cpu'` in both scripts). On macOS and Linux, `main.py` needs a display for the OpenCV window; the Streamlit app works headless.
-
-## How the decision is made
-
-The decision lives in `screening.py`, separate from the UI and from Ultralytics, so it can be tested without weights or a camera. `decide()` maps stage-2 detections onto one of three outcomes:
-
-| Situation | Outcome | Confidence |
-| :--- | :--- | :--- |
-| Any box labelled `JULING` or `STRABISMUS` | `STRABISMUS (JULING)` | highest such box confidence |
-| Boxes, none of them strabismus | `NORMAL` | highest box confidence |
-| Stage 1 found no eyes (stage 2 ran on the fallback frame) | `TIDAK DAPAT DISIMPULKAN` | none |
-| Stage 2 returned zero boxes | `TIDAK DAPAT DISIMPULKAN` | none |
-
-The rule that matters: a model that produces no boxes has not said "normal", it has said nothing. Abstentions carry no number — `format_result()` returns the bare status string and never a percentage, because a percentage would imply a measurement that did not happen.
-
-```python
-from screening import Detection, decide, format_result
-
-decide([]).status                                  # 'TIDAK DAPAT DISIMPULKAN'
-decide([Detection("NORMAL", 0.87)]).status          # 'NORMAL'
-decide([Detection("NORMAL", 0.95),
-        Detection("JULING", 0.61)]).status          # 'STRABISMUS (JULING)'
-```
-
-Both front ends call this same function. `app.py` renders the inconclusive case as a warning with the reason; `main.py` shows it on the frame and raises a dialog.
-
-This is still a threshold on a single model's box confidence, not a calibrated probability — see the limitations below.
-
-## Known limitations
-
-These are real and known. They are listed because a screening tool that hides them is worse than one that admits them.
-
-- **Confidence is uncalibrated.** A box score of 0.7 is a detector score, not the probability that the patient has strabismus. No temperature scaling, no reliability diagram, no decision threshold tuned against outcomes.
-- **The stage-2 score threshold is fixed at 0.5** in both front ends, chosen by hand and never validated.
-- **A detection failure and a genuine negative now look different, but both are still uninformative.** `INCONCLUSIVE` tells the user the model declined; it does not tell them whether the eye was present and normal or absent entirely.
-- **No recorded accuracy.** No evaluation set, no confusion matrix, and no held-out split ships with this repository. No number in this README would be honest, so none is given.
-- **Training is not reproducible from here.** `models/` contains three weight files (about 35 MB total) but no training script, no dataset manifest, and no split definitions.
-- **One face, front-facing.** The ROI gate rejects multiple faces; profile views and occlusions are untested.
-- **Tests cover the decision layer only.** `tests/test_screening.py` runs nine cases over `decide()` and `format_result()` with no model involved, and CI runs them on every push. Nothing tests the models themselves: there is no fixture image whose expected label is asserted, so a weight swap that degrades accuracy would still pass.
-- **Not a replacement for a cover test.** Strabismus screening in practice involves more than one photograph at more than one gaze angle.
-
-## What this project is useful for
-
-Reading it as a worked example of the gap between a model that answers and a pipeline that behaves. The commit history is the interesting part: the first version turned "no boxes" into "normal, 100% confident", which is the same defect that shows up in production screening systems, in a codebase small enough to read in one sitting. The fix was to give the pipeline a way to decline, and to write down the cases where it does.
-
-## Tests
+The supported reference runtime is **Linux x86-64, Python 3.11–3.12**. Install [uv](https://docs.astral.sh/uv/) first. Keep sensitive face photos on a trusted local machine.
 
 ```bash
-python -m unittest discover -s tests -v
+git clone https://github.com/sadisad/deteksi-matajuling.git
+cd deteksi-matajuling
+uv sync --frozen --extra app
+uv run python main.py --verify-models
+YOLO_AUTOINSTALL=false uv run streamlit run app.py
 ```
 
-Nine cases, no weights, no camera, no GPU. `.github/workflows/tests.yml` runs them on every push and pull request, plus a `py_compile` pass over the front ends.
+Open `http://127.0.0.1:8501`. Models load only after you select an image and click **Run screening prototype**. The default configuration binds to loopback and disables Streamlit usage telemetry. This is a local demo; no public deployment is included.
 
-## Stack
+Inputs must be static JPEG/PNG, at most 5 MiB and 12 megapixels, at least 200 × 160 pixels. Use one front-facing subject with both eyes visible. Capture quality and face count are not automatically verified.
 
-Python · Ultralytics YOLO · OpenCV (Haar cascades, drawing) · Streamlit · Tkinter · NumPy · Pillow
+For a CLI result:
 
-## License
+```bash
+YOLO_AUTOINSTALL=false uv run python main.py /path/to/photo.jpg
+```
 
-No license file yet, which means all rights are reserved by default. Open an issue if you want to use this.
+For a pip-style installation, `requirements.txt` is a hashed runtime export, not an independently maintained manifest:
 
-## Bahasa
+```bash
+uv venv --python 3.12
+uv pip install --torch-backend cpu --require-hashes -r requirements.txt
+uv pip install --no-deps -e .
+```
 
-Antarmuka aplikasi berbahasa Indonesia. Wajah harus berada di area kotak kuning dan menghadap lurus ke kamera. Hasil hanya untuk pembelajaran, bukan diagnosis.
+`uv.lock` is authoritative. The core wheel does not bundle the UI or checkpoints; clone the repository to run the complete demo. Installing both `opencv-python` and `opencv-python-headless` is unsupported because they share the `cv2` namespace. The tested runtime uses one pinned OpenCV package.
+
+## Decision semantics
+
+| Outcome | Meaning |
+| --- | --- |
+| `screening_indication` | A strabismus-associated model label meets the engineering score threshold. It is **not** confirmation of a condition. |
+| `no_screening_indication` | Retained evidence contains normal-label detections above threshold and no positive/unknown label. It **does not rule out** strabismus. |
+| `inconclusive` | Insufficient evidence, weak/uncertain output, unknown labels, invalid image, or unavailable backend. No diagnosis is produced. |
+
+Scores are uncalibrated detector confidences, not probabilities of disease. The 0.50 decision threshold has not been clinically calibrated. See [architecture and policy](docs/ARCHITECTURE.md).
+
+![Actual local UI on a synthetic blank regression image, showing an inconclusive result](docs/screenshots/inconclusive.png)
+
+*Screenshot from the running application. The black image is a synthetic regression input, not a patient photo or an accuracy benchmark.*
+
+## Architecture
+
+```text
+Untrusted image
+  -> bounded decode and RGB normalization
+  -> integrity-checked eye-region detector
+  -> clipped, padded eye-region crop
+  -> integrity-checked two-label detector
+  -> coordinate remapping and conservative decision policy
+  -> English result, evidence overlay, and trace
+```
+
+Both YOLO checkpoints are **object-detection models**. The second detector is used to derive a screening label, not as a calibrated image classifier. Original checkpoint labels remain intact and are translated only for presentation.
+
+## What has actually been verified
+
+| Evidence | Status |
+| --- | --- |
+| Application tests | 62 passing tests; core branch-aware coverage 92.08% on Python 3.12 |
+| Real-checkpoint smoke | Both tracked active models load on CPU; blank input abstains; second detector runs independently |
+| Browser flow | Upload → inference → inconclusive result at 390, 768, and 1440 px; invalid image rejected; no overflow or console/page errors |
+| Dependency advisory scan | 92 packages queried, zero skipped, no known advisories at verification time; official CPU variants mapped to upstream releases for advisory lookup only |
+| Embedded training metrics | Available in checkpoints, **not independently reproduced**; [details](docs/MODEL_CARD.md) |
+| Independent end-to-end model evaluation | **Not performed**: data/annotations and patient-level splits are unavailable |
+| Clinical/field validation and calibration | **Not performed** |
+
+Local execution details are recorded in [verification evidence](docs/VERIFICATION.md). A passing smoke test verifies wiring, not medical accuracy. No sensitivity, specificity, or clinical accuracy is claimed.
+
+## Verify the engineering
+
+Routine tests do not load checkpoints or require the optional ML backend:
+
+```bash
+uv sync --frozen --group dev
+uv run pytest --cov --cov-report=term-missing
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run python main.py --verify-models
+uv build
+```
+
+Explicit real-model smoke:
+
+```bash
+uv sync --frozen --extra app --group dev
+RUN_MODEL_SMOKE=1 YOLO_AUTOINSTALL=false uv run pytest tests/test_model_smoke.py -v
+```
+
+Normal CI checks Python 3.11 and 3.12 with deterministic fakes. The separate **Model smoke** workflow is manually dispatched and installs the pinned CPU backend.
+
+## Limitations and responsible use
+
+Single-image gaze, pose, occlusion, reflections, lighting, camera differences, and multiple subjects can invalidate results. Training population and demographic coverage are unknown. The UI does not enforce face count or gaze quality. No model decision should delay professional assessment.
+
+The original training notebooks, dataset versions, labels, patient-level splits, consent, and licensing evidence are missing. Embedded validation mAP is not clinical accuracy. The alternative `model_juling1.pt` is retained as historical material and is not used by the runtime.
+
+The application does not intentionally persist photos or cache image-level results. A hosted Streamlit instance still receives uploads in server memory; this is **not browser-only inference**. See [security/privacy](SECURITY.md).
+
+## Documentation
+
+- [Model card](docs/MODEL_CARD.md): checkpoint identity, metadata, preprocessing, limitations.
+- [Architecture](docs/ARCHITECTURE.md): data flow, outcomes, trust boundaries.
+- [Provenance and licensing status](docs/PROVENANCE.md): known evidence and missing rights/data records.
+- [Verification evidence](docs/VERIFICATION.md): measured engineering checks.
+- [Security](SECURITY.md): upload/model/hosting boundaries and private reporting.
+
+**Licensing status:** this repository does not assign new reuse rights to the existing code, checkpoints, or data. Ultralytics and checkpoint metadata declare AGPL-3.0 requirements; dataset rights and consent remain unverified. Review [provenance](docs/PROVENANCE.md) before reuse or redistribution.
+
+Built by **Irsyad Dzulfikar** as an AI-engineering portfolio project. Next research gate: recover licensed data, freeze patient-level splits, evaluate the complete pipeline, and report abstention and failure cases before making stronger model claims.

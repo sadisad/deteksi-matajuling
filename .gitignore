@@ -64,7 +64,8 @@ env.bak/
 venv.bak/
 
 # Streamlit specific
-.streamlit/
+.streamlit/*
+!.streamlit/config.toml
 
 # Project specific
 runs/
