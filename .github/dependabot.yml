@@ -8,6 +8,11 @@ updates:
       time: "04:00"
       timezone: UTC
     open-pull-requests-limit: 5
+    groups:
+      pip-minor-and-patch:
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -16,3 +21,8 @@ updates:
       time: "04:30"
       timezone: UTC
     open-pull-requests-limit: 5
+    groups:
+      github-actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch
