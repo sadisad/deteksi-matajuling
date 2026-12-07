@@ -8,6 +8,9 @@ updates:
       time: "04:00"
       timezone: UTC
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       pip-minor-and-patch:
         update-types:
@@ -21,6 +24,9 @@ updates:
       time: "04:30"
       timezone: UTC
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       github-actions-minor-and-patch:
         update-types:
